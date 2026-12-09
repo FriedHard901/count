@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Fried Hard Stock Check</title>
+<style>
+body{margin:0;font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#eef0ec;color:#151817}
+@media (prefers-color-scheme:dark){body{background:#111413;color:#eef1ed}}
+#boot{padding:56px 20px;text-align:center}
+#boot b{display:block;font-size:24px;margin-bottom:6px}
+#boot button{margin-top:18px;font:inherit;font-weight:700;padding:14px 22px;border-radius:12px;border:0;background:#1f4e8c;color:#fff}
+</style>
+</head>
+<body>
+<div id="boot"><b>Fried Hard Stock Check</b><span id="bootmsg">Loading&hellip;</span></div>
+<script>
+/*
+ * Fried Hard Stock Check - front door.
+ *
+ * The real page and all the inventory data live in the Google Apps Script project
+ * behind the "Fried Hard Inventory - Live" sheet. This file only loads that page
+ * here, on a plain web address, so it opens no matter which Google accounts a
+ * phone is signed into.
+ *
+ * To change how Stock Check looks or works, edit Index.html in the Apps Script
+ * project and deploy a new version there. This file picks the change up by itself.
+ */
+(function(){
+  var API = "https://script.google.com/macros/s/AKfycbz2Tjwj7PMWXDRgBry8z5XhEmyHUWIEYTdyTBC8Bywv_UFk6DW9locN6Dl-TyQO1ZEC/exec";
+  var HEAD = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
+             '<meta name="robots" content="noindex"><title>Fried Hard Stock Check</title>';
+
+  function call(method, what, body){
+    var opt = {method: method, credentials: "omit", redirect: "follow"};
+    if (method === "POST"){
+      opt.headers = {"Content-Type": "text/plain;charset=utf-8"};
+      opt.body = JSON.stringify(body);
+    }
+    return fetch(API + "?api=" + what + "&t=" + Date.now(), opt).then(function(r){
+      if (!r.ok) throw new Error("The inventory sheet answered with error " + r.status + ".");
+      return r.json();
+    }).then(function(j){
+      if (!j || !j.ok) throw new Error((j && j.error) || "Something went wrong. Try again.");
+      return j.result;
+    });
+  }
+
+  // Start both downloads right away: the page itself and the item list.
+  var page = call("GET", "page");
+  var firstData = call("GET", "data");
+  firstData.catch(function(){});
+
+  // Stand-in for google.script.run, which only exists on pages that Google hosts.
+  function runner(ok, fail){
+    function finish(p){ p.then(function(v){ if (ok) ok(v); }, function(e){ if (fail) fail(e); }); }
+    return {
+      withSuccessHandler: function(fn){ return runner(fn, fail); },
+      withFailureHandler: function(fn){ return runner(ok, fn); },
+      getData: function(){ var p = firstData || call("GET", "data"); firstData = null; finish(p); },
+      save: function(payload){ finish(call("POST", "save", payload)); }
+    };
+  }
+  window.google = {script: {run: runner(null, null)}};
+
+  function show(html){
+    html = html.replace(/<head>/i, function(m){ return m + HEAD; });
+    document.open(); document.write(html); document.close();
+  }
+  function failed(){
+    var msg = document.getElementById("bootmsg");
+    if (!msg) return;
+    msg.textContent = "Could not reach the inventory sheet. Check the internet, then try again.";
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = "Try again";
+    b.onclick = function(){ location.reload(); };
+    msg.parentNode.appendChild(document.createElement("br"));
+    msg.parentNode.appendChild(b);
+  }
+  function whenLoaded(fn){
+    if (document.readyState === "complete") setTimeout(fn, 0);
+    else window.addEventListener("load", function(){ setTimeout(fn, 0); });
+  }
+  whenLoaded(function(){ page.then(show, failed); });
+})();
+</script>
+</body>
+</html>
